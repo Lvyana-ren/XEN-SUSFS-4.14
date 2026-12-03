@@ -2,7 +2,7 @@ name: Generate Xen SUSFS 4.14 port candidate
 
 on:
   push:
-    branches: [main]
+    branches: [SuSFS-2.4.0]
     paths:
       - "tools/generate-port-candidate.sh"
       - "tools/normalize-susfs-candidate.py"
@@ -167,8 +167,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin main
-          git checkout -B main origin/main
+          PORT_BRANCH="$GITHUB_REF_NAME"
+          git fetch origin "$PORT_BRANCH"
+          git checkout -B "$PORT_BRANCH" "origin/$PORT_BRANCH"
 
           rm -rf patches/generated
           mkdir -p patches/generated patches/ksun
@@ -199,7 +200,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "port: save pinned Xen SUSFS kernel and KSUN patches"
-            git push origin HEAD:main
+            git push origin HEAD:"$PORT_BRANCH"
           else
             echo "Generated patches in the repository are already current."
           fi

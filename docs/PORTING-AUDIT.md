@@ -11,6 +11,7 @@
 | Xen target baseline | bebb035d24c5876089b78de6bb0246cefcebdf43 |
 | Kernel line | Linux 4.14.357 |
 | Existing KSUN baseline pin | 465490a26667ba4cf00b3be975a7e28e53978829 |
+| SUSFS merge base | 43121b60c1ed770488762c344a35ee26c6f3e214 (parent of exact v2.4.0 backport) |
 
 ## Source import performed
 
@@ -63,7 +64,7 @@ The later upstream defconfig commit enables KSU/SUSFS and syscall-table tamperin
 | Three core source files imported | PASS |
 | Version macro reports v2.4.0 | PASS |
 | Call-sites ported against Xen | NOT YET VERIFIED |
-| KSUN v2.4.0 API/Kconfig bridge | NOT YET VERIFIED |
+| KSUN v2.4.0 API/Kconfig bridge | Adapter updated; CI validation pending |
 | Xen defconfig / olddefconfig | NOT RUN |
 | Full kernel build | NOT RUN |
 | Device boot and feature tests | NOT RUN |

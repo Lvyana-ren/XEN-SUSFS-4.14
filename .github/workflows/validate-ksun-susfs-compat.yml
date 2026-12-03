@@ -2,7 +2,7 @@ name: Validate current KSUN SUSFS compatibility overlay
 
 on:
   push:
-    branches: [main]
+    branches: [SuSFS-2.4.0]
     paths:
       - "tools/apply-ksun-susfs-compat.py"
       - "tools/normalize-susfs-candidate.py"
@@ -68,12 +68,13 @@ jobs:
 
           grep -q 'config KSU_SUSFS' "$KSUN_DIR/kernel/Kconfig"
           grep -q 'SUSFS_MAGIC' "$KSUN_DIR/kernel/supercall/supercall.c"
+          grep -q 'CMD_SUSFS_SET_SUS_PATH_UID_FILTER' "$KSUN_DIR/kernel/supercall/supercall.c"
+          grep -q 'CMD_SUSFS_SET_PRIORITY_UID_FILTER' "$KSUN_DIR/kernel/supercall/supercall.c"
           grep -q 'susfs_start_sdcard_monitor_fn' "$KSUN_DIR/kernel/supercall/dispatch.c"
           grep -q 'susfs_is_current_ksu_domain' "$KSUN_DIR/kernel/selinux/selinux.c"
-          grep -q 'void try_umount' "$KSUN_DIR/kernel/feature/kernel_umount.c"
           grep -q 'config KSU_MANUAL_HOOK' "$KSUN_DIR/kernel/Kconfig"
+          grep -q 'config KSU_SUSFS_PRIORITY_UID_FILTER' "$KSUN_DIR/kernel/Kconfig"
           grep -q 'susfs_init();' "$KSUN_DIR/kernel/core/init.c"
-          grep -q 'susfs_try_umount(new_uid);' "$KSUN_DIR/kernel/hook/setuid_hook.c"
           grep -q 'susfs_set_current_proc_umounted();' "$KSUN_DIR/kernel/hook/setuid_hook.c"
           grep -q 'is_zygote(current_cred())' "$KSUN_DIR/kernel/hook/setuid_hook.c"
 
@@ -92,11 +93,11 @@ jobs:
             echo "Overlay applied to temporary checkout only."
             echo "No KSUN branch was pushed or changed."
             echo "git diff --check: PASS"
-            echo "Kconfig: CONFIG_KSU_SUSFS and feature symbols present"
+            echo "Kconfig: CONFIG_KSU_SUSFS and v2.4.0 feature symbols present"
             echo "SUSFS_MAGIC bridge: present"
             echo "Boot-completed monitor: present"
             echo "Domain compatibility shim: present"
-            echo "try_umount export guard: present"
+            echo "v2.4.0 SUS_PATH/priority UID command bridge: present"
             echo "Manual-hook config: retained"
           } > ksun-overlay/VALIDATION.txt
 

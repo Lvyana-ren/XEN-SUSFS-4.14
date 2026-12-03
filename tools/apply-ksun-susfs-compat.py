@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the Xen-SuSFS v2.3.0 compatibility bridge to the pinned KSUN source.
+"""Apply the Xen-SuSFS v2.4.0 compatibility bridge to the pinned KSUN source.
 
 This is a narrow overlay for the current KSUN pin. It does not replace KSUN,
 change hook mode, or enable KPROBES. Run it after checkout of the pinned SHA.
@@ -22,7 +22,7 @@ config KSU_SUSFS
     depends on THREAD_INFO_IN_TASK
     default y
     help
-        Enable the SUSFS v2.3.0 interface in KernelSU-Next.
+        Enable the SUSFS v2.4.0 interface in KernelSU-Next.
 
 config KSU_SUSFS_SUS_PATH
     bool "Enable SUS_PATH"
@@ -36,11 +36,6 @@ config KSU_SUSFS_SUS_MOUNT
 
 config KSU_SUSFS_SUS_KSTAT
     bool "Enable SUS_KSTAT"
-    depends on KSU_SUSFS
-    default y
-
-config KSU_SUSFS_TRY_UMOUNT
-    bool "Enable SUSFS try_umount"
     depends on KSU_SUSFS
     default y
 
@@ -74,10 +69,10 @@ config KSU_SUSFS_SUS_MAP
     depends on KSU_SUSFS
     default y
 
-config KSU_SUSFS_SUS_MEMFD
-    bool "Enable SUS_MEMFD (experimental)"
+config KSU_SUSFS_PRIORITY_UID_FILTER
+    bool "Enable priority UID filter"
     depends on KSU_SUSFS
-    default n
+    default y
 
 endmenu
 # XEN-SUSFS-KSUN-COMPAT-END
@@ -104,9 +99,6 @@ static inline bool is_zygote_normal_app_uid(uid_t uid)
 }
 
 extern struct work_struct susfs_extra_works;
-#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
-extern void susfs_try_umount(uid_t uid);
-#endif
 
 struct susfs_handle_setuid_tw {
 	struct callback_head cb;
@@ -213,11 +205,8 @@ SETUID_FUNCTION = r'''int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 
 #ifdef CONFIG_KSU_SUSFS
 do_susfs_umount:
-#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
-    susfs_try_umount(new_uid);
-#else
+    /* SUSFS v2.4.0 has no TRY_UMOUNT ioctl; retain KSUN's native umount path. */
     ksu_handle_umount(old_uid, new_uid);
-#endif
     ksu_handle_extra_susfs_work();
     susfs_set_current_proc_umounted();
     return 0;
@@ -240,6 +229,10 @@ REBOOT_BRIDGE = r'''#ifdef CONFIG_KSU_SUSFS
 			susfs_add_sus_path_loop(arg);
 			return 0;
 		}
+		if (cmd == CMD_SUSFS_SET_SUS_PATH_UID_FILTER) {
+			susfs_set_sus_path_uid_filter(arg);
+			return 0;
+		}
 #endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 		if (cmd == CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS) {
@@ -255,12 +248,6 @@ REBOOT_BRIDGE = r'''#ifdef CONFIG_KSU_SUSFS
 		}
 		if (cmd == CMD_SUSFS_UPDATE_SUS_KSTAT) {
 			susfs_update_sus_kstat(arg);
-			return 0;
-		}
-#endif
-#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
-		if (cmd == CMD_SUSFS_ADD_TRY_UMOUNT) {
-			susfs_add_try_umount(arg);
 			return 0;
 		}
 #endif
@@ -294,9 +281,11 @@ REBOOT_BRIDGE = r'''#ifdef CONFIG_KSU_SUSFS
 			return 0;
 		}
 #endif
-#ifdef CONFIG_KSU_SUSFS_SUS_MEMFD
-		if (cmd == CMD_SUSFS_ADD_SUS_MEMFD)
-			return susfs_add_sus_memfd(arg);
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+		if (cmd == CMD_SUSFS_SET_PRIORITY_UID_FILTER) {
+			susfs_set_priority_uid_filter(arg);
+			return 0;
+		}
 #endif
 		if (cmd == CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING) {
 			susfs_set_avc_log_spoofing(arg);
@@ -375,7 +364,6 @@ def main() -> int:
     dispatch_path = root / "kernel/supercall/dispatch.c"
     kbuild_path = root / "kernel/Kbuild"
     selinux_path = root / "kernel/selinux/selinux.c"
-    umount_path = root / "kernel/feature/kernel_umount.c"
     init_path = root / "kernel/core/init.c"
     setuid_path = root / "kernel/hook/setuid_hook.c"
 
@@ -384,7 +372,6 @@ def main() -> int:
     dispatch = read_text(dispatch_path)
     kbuild = read_text(kbuild_path)
     selinux = read_text(selinux_path)
-    umount = read_text(umount_path)
     init = read_text(init_path)
     setuid = read_text(setuid_path)
 
@@ -394,7 +381,6 @@ def main() -> int:
         "XEN-SUSFS-KSUN-COMPAT: boot monitor" in dispatch,
         "XEN-SUSFS-KSUN-COMPAT-BEGIN" in kbuild,
         "XEN-SUSFS-KSUN-COMPAT: adapt the SUSFS domain helper" in selinux,
-        "XEN-SUSFS-KSUN-COMPAT: expose try_umount" in umount,
         "XEN-SUSFS-KSUN-COMPAT: init" in init,
         "XEN-SUSFS-KSUN-COMPAT: setuid runtime" in setuid,
     ]
@@ -464,21 +450,6 @@ def main() -> int:
     selinux = replace_once(
         selinux, selinux_anchor, selinux_anchor + "\n" + DOMAIN_BRIDGE,
         "SELinux current-domain compatibility bridge"
-    )
-
-    # The SUSFS source calls try_umount() when TRY_UMOUNT is enabled.
-    # Keep the helper private for builds without that feature.
-    umount_anchor = "static void try_umount(const char *mnt, int flags)\n{"
-    umount_replacement = (
-        "#if !defined(CONFIG_KSU_SUSFS) || !defined(CONFIG_KSU_SUSFS_TRY_UMOUNT)\n"
-        "static void try_umount(const char *mnt, int flags)\n"
-        "#else /* XEN-SUSFS-KSUN-COMPAT: expose try_umount for SUSFS */\n"
-        "void try_umount(const char *mnt, int flags)\n"
-        "#endif\n{"
-    )
-    umount = replace_once(
-        umount, umount_anchor, umount_replacement,
-        "kernel umount exported helper"
     )
 
     # Initialize SUSFS once after KSUN's normal startup path. The source init
@@ -553,11 +524,10 @@ def main() -> int:
     dispatch_path.write_text(dispatch, encoding="utf-8")
     kbuild_path.write_text(kbuild, encoding="utf-8")
     selinux_path.write_text(selinux, encoding="utf-8")
-    umount_path.write_text(umount, encoding="utf-8")
     init_path.write_text(init, encoding="utf-8")
     setuid_path.write_text(setuid, encoding="utf-8")
 
-    print("Applied XEN-SUSFS v2.3.0 compatibility bridge.")
+    print("Applied XEN-SUSFS v2.4.0 compatibility bridge.")
     print(f"KSUN revision retained: {actual_sha}")
     print("KSU_MANUAL_HOOK and KPROBES settings were not changed.")
     print("Next: verify .config, apply the kernel call-site candidate, then compile.")

@@ -52,7 +52,7 @@ If `git apply --check` fails, stop. Confirm that `TARGET_SHA` matches the artifa
 
 - The generated candidate contains the three-way merged call-site changes for files listed as clean and a safe `fs/Makefile` object-line addition.
 - Files listed in `reports/conflicts.txt` need a manual port and review.
-- The candidate generator does not yet complete KSUN's SUSFS config, ioctl, userspace API, or all required `vayu_defconfig` changes.
+- The candidate generator handles the Anymore v2.4.0 kernel-side delta; the separate KSUN overlay adds the SUSFS Kconfig and command bridge. The resulting kernel candidate still requires manual review, defconfig validation, and a full build.
 - The target branch already contains `fs/susfs.c`, `include/linux/susfs.h`, and `include/linux/susfs_def.h`. **Do not apply** `patches/0001-susfs-v2.3.0-source-files.patch` on top of that branch; it is only for a clean kernel tree without those files.
 - `patches/0002-susfs-fix-ctime-bitmask.patch` changes `KSTAT_SPOOF_CTIME_TV_SEC` from the comparison `(1 < 8)` to the bit flag `(1 << 8)`. The matching `ksu_susfs` userspace constants and behavior must be audited/version-matched before enabling SUS_KSTAT for device testing.
 
@@ -62,10 +62,10 @@ The KernelSU-Next commit currently pinned in the Xen-Kernel workflow is `465490a
 
 Before calling the port complete:
 
-1. Integrate and pin a KSUN revision that actually implements the SUSFS v2.3.0 config/API/ioctl interface expected by this kernel source.
+1. Apply and validate the v2.4.0 KSUN compatibility overlay for the exact pinned KSUN revision.
 2. Add the corresponding feature Kconfig symbols and source dependencies; check every symbol referenced by `fs/susfs.c` and `include/linux/susfs*.h`.
 3. Port all conflicted VFS/proc/mount/stat call sites by hand, preserving Xen-Kernel's KSUN manual-hook edits. Do not blindly import generic KSUN syscall-hook changes or unrelated credential changes from the reference tree.
-4. Add the proper build wiring and config options, run `make olddefconfig`, and inspect `.config` to ensure the intended symbols remain enabled and `KPROBES` stays disabled.
+4. Add the proper build wiring and v2.4.0 config options, run `make olddefconfig`, and inspect `.config` to ensure the intended symbols remain enabled and `KPROBES` stays disabled.
 5. Run the full kernel build and inspect the logs. Only after a successful build should you plan device tests; do not flash a kernel from the candidate artifact alone.
 
 ## 5. Keep the review reproducible
