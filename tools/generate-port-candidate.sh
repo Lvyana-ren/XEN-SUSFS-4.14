@@ -42,6 +42,7 @@ mkdir -p "$OUT_DIR/reports/conflicts" "$OUT_DIR/reports/merge"
 : > "$OUT_DIR/reports/clean-files.txt"
 : > "$OUT_DIR/reports/conflicts.txt"
 : > "$OUT_DIR/reports/missing-files.txt"
+: > "$OUT_DIR/reports/source-import-files.txt"
 
 cat > "$OUT_DIR/reports/input-refs.txt" <<EOF
 Base repository: ${BASE_REPO:-unknown}
@@ -99,6 +100,28 @@ while IFS= read -r rel || [[ -n "$rel" ]]; do
   rm -f "$merged"
 done < "$SCOPE_FILE"
 
+# Replace the target branch's older SUSFS core with the exact v2.4.0 source
+# payload from the pinned Anymore backport. These files are additions in the
+# upstream commit, so they cannot be represented by the parent-based merge.
+for rel in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
+  source_file="$FEATURE_DIR/$rel"
+  target_file="$TARGET_DIR/$rel"
+  if [[ ! -f "$source_file" || ! -f "$target_file" ]]; then
+    echo "::error::Required SUSFS v2.4.0 source file missing: $rel" >&2
+    exit 13
+  fi
+  cp "$source_file" "$target_file"
+  printf '%s\\n' "$rel" >> "$OUT_DIR/reports/source-import-files.txt"
+  if ! grep -Fxq "$rel" "$OUT_DIR/reports/clean-files.txt"; then
+    printf '%s\\n' "$rel" >> "$OUT_DIR/reports/clean-files.txt"
+  fi
+done
+
+grep -q '^#define SUSFS_VERSION "v2.4.0"' "$TARGET_DIR/include/linux/susfs.h" || {
+  echo "::error::Imported SUSFS header does not declare v2.4.0" >&2
+  exit 14
+}
+
 # Normalize the Anymore-derived merge for Xen-Kernel's manual-hook flow.
 # This removes duplicate generic faccessat hook chunks but keeps SUSFS OPEN_REDIRECT.
 python3 "$REPO_ROOT/tools/normalize-susfs-candidate.py" \
@@ -139,7 +162,10 @@ git -C "$TARGET_DIR" diff --binary --no-ext-diff > "$OUT_DIR/xen-susfs-kernel-in
   echo "Files with conflicts are unchanged in TARGET_DIR and saved under reports/conflicts/."
   echo "Review the generated patch for unrelated changes before applying."
   echo
-  echo "Cleanly merged files:"
+  echo "Core SUSFS v2.4.0 source files imported from the pinned Anymore commit:"
+  cat "$OUT_DIR/reports/source-import-files.txt"
+  echo
+  echo "Cleanly merged and normalized files:"
   cat "$OUT_DIR/reports/clean-files.txt"
   echo
   echo "Conflicting files:"
