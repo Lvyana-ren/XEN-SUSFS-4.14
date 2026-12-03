@@ -76,7 +76,7 @@ def main() -> int:
         (r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n\s*ksu_handle_faccessat\(&dfd, &filename, &mode, NULL\);\n#endif\n", "generic faccessat call"),
     ]
     for pattern, label in open_patterns:
-        open_text, count = re.subn(pattern, "\\n", open_text, count=1, flags=re.MULTILINE)
+        open_text, count = re.subn(pattern, "\n", open_text, count=1, flags=re.MULTILINE)
         if count not in (0, 1):
             raise RuntimeError(f"fs/open.c {label}: expected 0 or 1 blocks; found {count}")
     open_path.write_text(open_text, encoding="utf-8")
@@ -91,11 +91,11 @@ def main() -> int:
         (r"\n#ifdef CONFIG_KSU\nextern __attribute__\(\(hot\)\) int ksu_handle_stat\(int \*dfd,\n\s*const char __user \*\*filename_user, int \*flags\);\n#endif\n", "hot stat declaration"),
     ]
     for pattern, label in stat_patterns:
-        stat_text, count = re.subn(pattern, "\\n", stat_text, count=1, flags=re.MULTILINE)
+        stat_text, count = re.subn(pattern, "\n", stat_text, count=1, flags=re.MULTILINE)
         if count not in (0, 1):
             raise RuntimeError(f"fs/stat.c {label}: expected 0 or 1 blocks; found {count}")
     stat_call_pattern = r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n\s*ksu_handle_stat\(&dfd, &filename, &flag\);\n#endif\n"
-    stat_text, stat_call_count = re.subn(stat_call_pattern, "\\n", stat_text, flags=re.MULTILINE)
+    stat_text, stat_call_count = re.subn(stat_call_pattern, "\n", stat_text, flags=re.MULTILINE)
     if stat_call_count not in (0, 3):
         raise RuntimeError(f"fs/stat.c generic stat calls: expected 0 or 3 blocks; found {stat_call_count}")
     stat_path.write_text(stat_text, encoding="utf-8")
@@ -116,7 +116,7 @@ def main() -> int:
         "extern int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid);\n"
         "#endif"
     )
-    sys_text, legacy_decl_count = re.subn(legacy_decl, "\\n" + manual_decl + "\\n", sys_text, count=1, flags=re.MULTILINE)
+    sys_text, legacy_decl_count = re.subn(legacy_decl, "\n" + manual_decl + "\n", sys_text, count=1, flags=re.MULTILINE)
     if legacy_decl_count not in (0, 1):
         raise RuntimeError("kernel/sys.c: expected 0 or 1 legacy setresuid declarations")
     if sys_text.count("extern int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid);") != 1:
@@ -127,12 +127,12 @@ def main() -> int:
         r"\s*\(void\)ksu_handle_setresuid\(ruid, euid, suid\);\n"
         r"#endif\n"
     )
-    sys_text, legacy_call_count = re.subn(legacy_call, "\\n", sys_text, count=1, flags=re.MULTILINE)
+    sys_text, legacy_call_count = re.subn(legacy_call, "\n", sys_text, count=1, flags=re.MULTILINE)
     if legacy_call_count not in (0, 1):
         raise RuntimeError("kernel/sys.c: expected 0 or 1 legacy setresuid calls")
 
-    func_start = "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\\n{"
-    func_end = "\\nSYSCALL_DEFINE3(getresuid,"
+    func_start = "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\n{"
+    func_end = "\nSYSCALL_DEFINE3(getresuid,"
     if sys_text.count(func_start) != 1:
         raise RuntimeError("kernel/sys.c: expected one setresuid syscall function")
     func_begin = sys_text.index(func_start)
@@ -140,14 +140,14 @@ def main() -> int:
     if func_finish < 0:
         raise RuntimeError("kernel/sys.c: getresuid boundary not found after setresuid")
     function = sys_text[func_begin:func_finish]
-    ret_anchor = "\\treturn commit_creds(new);"
+    ret_anchor = "\treturn commit_creds(new);"
     manual_call = "(void)ksu_handle_setresuid(current_uid().val, ruid);"
     manual_call_count = function.count(manual_call)
     if manual_call_count == 0:
         call = (
-            "#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\\n"
-            "\\t(void)ksu_handle_setresuid(current_uid().val, ruid);\\n"
-            "#endif\\n"
+            "#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\n"
+            "\t(void)ksu_handle_setresuid(current_uid().val, ruid);\n"
+            "#endif\n"
         )
         if function.count(ret_anchor) != 1:
             raise RuntimeError("kernel/sys.c: expected one setresuid commit_creds return")
