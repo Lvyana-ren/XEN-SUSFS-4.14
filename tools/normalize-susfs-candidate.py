@@ -49,7 +49,7 @@ def main() -> int:
 
     report_lines: list[str] = []
 
-    # Fix a confirmed bitmask typo in the imported v2.3.0 header. Keeping the
+    # Verify the v2.4.0 ctime spoof flag retains the intended bit position. Keeping the
     # intended bit position is necessary to avoid aliasing ctime spoofing to
     # the inode flag. The matching userspace SUSFS implementation must use the
     # same bit definition.
@@ -70,30 +70,15 @@ def main() -> int:
     # faccessat hook. Xen-Kernel inserts that hook with scripts/apply-ksun-manual-hooks.py.
     open_path = target / "fs/open.c"
     open_text = open_path.read_text(encoding="utf-8")
-    open_text = strip_once(
-        open_text,
-        r"\n#ifdef CONFIG_KSU\n"
-        r"extern __attribute__\(\(hot\)\) int ksu_handle_faccessat\(int \*dfd,\n"
-        r"\s*const char __user \*\*filename_user, int \*mode, int \*flags\);\n"
-        r"#endif\n",
-        "fs/open.c legacy faccessat declaration",
-    )
-    open_text = strip_once(
-        open_text,
-        r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
-        r"__attribute__\(\(hot\)\)\n"
-        r"extern int ksu_handle_faccessat\(int \*dfd, const char __user \*\*filename_user,\n"
-        r"\s*int \*mode, int \*flags\);\n"
-        r"#endif\n",
-        "fs/open.c generic faccessat declaration",
-    )
-    open_text = strip_once(
-        open_text,
-        r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
-        r"\s*ksu_handle_faccessat\(&dfd, &filename, &mode, NULL\);\n"
-        r"#endif\n",
-        "fs/open.c generic faccessat call",
-    )
+    open_patterns = [
+        (r"\n#ifdef CONFIG_KSU\nextern __attribute__\(\(hot\)\) int ksu_handle_faccessat\(int \*dfd,\n\s*const char __user \*\*filename_user, int \*mode, int \*flags\);\n#endif\n", "legacy faccessat declaration"),
+        (r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n__attribute__\(\(hot\)\)\nextern int ksu_handle_faccessat\(int \*dfd, const char __user \*\*filename_user,\n\s*int \*mode, int \*flags\);\n#endif\n", "generic faccessat declaration"),
+        (r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n\s*ksu_handle_faccessat\(&dfd, &filename, &mode, NULL\);\n#endif\n", "generic faccessat call"),
+    ]
+    for pattern, label in open_patterns:
+        open_text, count = re.subn(pattern, "\\n", open_text, count=1, flags=re.MULTILINE)
+        if count not in (0, 1):
+            raise RuntimeError(f"fs/open.c {label}: expected 0 or 1 blocks; found {count}")
     open_path.write_text(open_text, encoding="utf-8")
     report_lines.append("fs/open.c: removed generic faccessat hook; preserved SUSFS OPEN_REDIRECT changes")
 
@@ -101,68 +86,53 @@ def main() -> int:
     # apply-ksun-manual-hooks.py adds the intended native newfstatat hook later.
     stat_path = target / "fs/stat.c"
     stat_text = stat_path.read_text(encoding="utf-8")
-    stat_text = strip_once(
-        stat_text,
-        r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
-        r"extern int ksu_handle_stat\(int \*dfd, const char __user \*\*filename_user, int \*flags\);\n"
-        r"#endif\n",
-        "fs/stat.c generic KSUN stat declaration",
-    )
-    stat_text = strip_once(
-        stat_text,
-        r"\n#ifdef CONFIG_KSU\n"
-        r"extern __attribute__\(\(hot\)\) int ksu_handle_stat\(int \*dfd,\n"
-        r"\s*const char __user \*\*filename_user, int \*flags\);\n"
-        r"#endif\n",
-        "fs/stat.c generic KSUN stat declaration with hot attribute",
-    )
-    stat_text = strip_count(
-        stat_text,
-        r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
-        r"\s*ksu_handle_stat\(&dfd, &filename, &flag\);\n"
-        r"#endif\n",
-        "fs/stat.c generic KSUN stat calls",
-        3,
-    )
+    stat_patterns = [
+        (r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\nextern int ksu_handle_stat\(int \*dfd, const char __user \*\*filename_user, int \*flags\);\n#endif\n", "generic stat declaration"),
+        (r"\n#ifdef CONFIG_KSU\nextern __attribute__\(\(hot\)\) int ksu_handle_stat\(int \*dfd,\n\s*const char __user \*\*filename_user, int \*flags\);\n#endif\n", "hot stat declaration"),
+    ]
+    for pattern, label in stat_patterns:
+        stat_text, count = re.subn(pattern, "\\n", stat_text, count=1, flags=re.MULTILINE)
+        if count not in (0, 1):
+            raise RuntimeError(f"fs/stat.c {label}: expected 0 or 1 blocks; found {count}")
+    stat_call_pattern = r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n\s*ksu_handle_stat\(&dfd, &filename, &flag\);\n#endif\n"
+    stat_text, stat_call_count = re.subn(stat_call_pattern, "\\n", stat_text, flags=re.MULTILINE)
+    if stat_call_count not in (0, 3):
+        raise RuntimeError(f"fs/stat.c generic stat calls: expected 0 or 3 blocks; found {stat_call_count}")
     stat_path.write_text(stat_text, encoding="utf-8")
     report_lines.append("fs/stat.c: removed generic KSUN stat hooks; Xen manual-hook script supplies the native hook")
 
-    # KernelSU-Next's current hook handler takes (old_uid, new_uid), not the
-    # three-argument interface found in Anymore's reference kernel. Keep the
-    # setresuid call needed by the manual-hook layout, but adapt the ABI.
+    # Xen's baseline already uses the two-argument KSUN manual-hook ABI.
+    # Accept that native hook as-is; only adapt the legacy three-argument form
+    # when it is actually present, and never insert a duplicate call.
     sys_path = target / "kernel/sys.c"
     sys_text = sys_path.read_text(encoding="utf-8")
-    declaration_pattern = (
+    legacy_decl = (
         r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
         r"extern int ksu_handle_setresuid\(uid_t ruid, uid_t euid, uid_t suid\);\n"
         r"#endif\n"
     )
-    declaration_replacement = (
-        "\n#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\n"
+    manual_decl = (
+        "#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\n"
         "extern int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid);\n"
-        "#endif\n"
+        "#endif"
     )
-    sys_text, declaration_count = re.subn(
-        declaration_pattern, declaration_replacement, sys_text,
-        count=1, flags=re.MULTILINE
-    )
-    if declaration_count != 1:
-        raise RuntimeError("kernel/sys.c: expected one legacy setresuid declaration")
+    sys_text, legacy_decl_count = re.subn(legacy_decl, "\\n" + manual_decl + "\\n", sys_text, count=1, flags=re.MULTILINE)
+    if legacy_decl_count not in (0, 1):
+        raise RuntimeError("kernel/sys.c: expected 0 or 1 legacy setresuid declarations")
+    if sys_text.count("extern int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid);") != 1:
+        raise RuntimeError("kernel/sys.c: expected exactly one two-argument KSUN manual-hook declaration")
 
-    sys_text = strip_once(
-        sys_text,
+    legacy_call = (
         r"\n#if defined\(CONFIG_KSU\) && !defined\(CONFIG_KSU_TAMPER_SYSCALL_TABLE\)\n"
         r"\s*\(void\)ksu_handle_setresuid\(ruid, euid, suid\);\n"
-        r"#endif\n",
-        "kernel/sys.c legacy three-argument setresuid call",
+        r"#endif\n"
     )
-    call = (
-        "#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\n"
-        "\t(void)ksu_handle_setresuid(current_uid().val, ruid);\n"
-        "#endif\n"
-    )
-    func_start = "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\n{"
-    func_end = "\nSYSCALL_DEFINE3(getresuid,"
+    sys_text, legacy_call_count = re.subn(legacy_call, "\\n", sys_text, count=1, flags=re.MULTILINE)
+    if legacy_call_count not in (0, 1):
+        raise RuntimeError("kernel/sys.c: expected 0 or 1 legacy setresuid calls")
+
+    func_start = "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\\n{"
+    func_end = "\\nSYSCALL_DEFINE3(getresuid,"
     if sys_text.count(func_start) != 1:
         raise RuntimeError("kernel/sys.c: expected one setresuid syscall function")
     func_begin = sys_text.index(func_start)
@@ -170,26 +140,43 @@ def main() -> int:
     if func_finish < 0:
         raise RuntimeError("kernel/sys.c: getresuid boundary not found after setresuid")
     function = sys_text[func_begin:func_finish]
-    ret_anchor = "\treturn commit_creds(new);"
-    if function.count(ret_anchor) != 1:
-        raise RuntimeError("kernel/sys.c: expected one setresuid commit_creds return")
-    function = function.replace(ret_anchor, call + ret_anchor, 1)
+    ret_anchor = "\\treturn commit_creds(new);"
+    manual_call = "(void)ksu_handle_setresuid(current_uid().val, ruid);"
+    manual_call_count = function.count(manual_call)
+    if manual_call_count == 0:
+        call = (
+            "#if defined(CONFIG_KSU) && defined(CONFIG_KSU_MANUAL_HOOK)\\n"
+            "\\t(void)ksu_handle_setresuid(current_uid().val, ruid);\\n"
+            "#endif\\n"
+        )
+        if function.count(ret_anchor) != 1:
+            raise RuntimeError("kernel/sys.c: expected one setresuid commit_creds return")
+        function = function.replace(ret_anchor, call + ret_anchor, 1)
+    elif manual_call_count == 1:
+        if function.index(manual_call) > function.index(ret_anchor):
+            raise RuntimeError("kernel/sys.c: existing manual hook is after commit_creds")
+    else:
+        raise RuntimeError("kernel/sys.c: duplicate KSUN manual-hook calls detected")
     sys_text = sys_text[:func_begin] + function + sys_text[func_finish:]
     sys_path.write_text(sys_text, encoding="utf-8")
-    report_lines.append("kernel/sys.c: placed current KSUN setresuid hook after UID/security validation and immediately before commit_creds")
+    report_lines.append("kernel/sys.c: retained the existing KSUN two-argument manual hook or adapted the legacy call without duplication")
 
-    # The Anymore reference uses the old SELinux domain name "su"; this
-    # KSUN pin identifies its own domain as "ksu". Keep the transition guard
-    # aligned with KERNEL_SU_CONTEXT in KernelSU-Next.
+    # Xen already uses the KSUN SELinux domain. Convert only a legacy "su"
+    # context; accept the correct "ksu" context without rewriting it.
     selinux_hooks_path = target / "security/selinux/hooks.c"
     selinux_hooks = selinux_hooks_path.read_text(encoding="utf-8")
     old_context = 'security_secctx_to_secid("u:r:su:s0", strlen("u:r:su:s0"), &ksu_sid);'
     new_context = 'security_secctx_to_secid("u:r:ksu:s0", strlen("u:r:ksu:s0"), &ksu_sid);'
-    if selinux_hooks.count(old_context) != 1:
-        raise RuntimeError("security/selinux/hooks.c: expected one legacy su SELinux context")
-    selinux_hooks = selinux_hooks.replace(old_context, new_context, 1)
+    old_count = selinux_hooks.count(old_context)
+    new_count = selinux_hooks.count(new_context)
+    if old_count == 1 and new_count == 0:
+        selinux_hooks = selinux_hooks.replace(old_context, new_context, 1)
+    elif old_count == 0 and new_count == 1:
+        pass
+    else:
+        raise RuntimeError(f"security/selinux/hooks.c: expected one legacy or current KSUN context; old={old_count}, current={new_count}")
     selinux_hooks_path.write_text(selinux_hooks, encoding="utf-8")
-    report_lines.append('security/selinux/hooks.c: aligned legacy "su" context to current KSUN "ksu" domain')
+    report_lines.append('security/selinux/hooks.c: preserved the current "u:r:ksu:s0" SELinux domain or converted the legacy "su" context')
 
     # Restore the correct ARM64 capability and disabled-hook config. These are
     # deliberately different: HAVE_KPROBES describes platform capability;
