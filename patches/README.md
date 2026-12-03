@@ -1,9 +1,10 @@
-# Patch status
+# Patch workspace — SUSFS v2.4.0
 
-This directory is deliberately staged; these patches alone do not make the kernel build-ready.
+The canonical source import is pinned to upstream commit f7f4b174eb22ee5d2c825c7117a1de32640bf74b.
 
-- `0001-susfs-v2.3.0-source-files.patch`: source-only bootstrap for a kernel tree that has no SUSFS source files yet.
-- `0002-susfs-fix-ctime-bitmask.patch`: fixes the ctime spoof flag constant; verify the matching userspace version before using the feature.
-- `series.stage1`: applies those two patches in order on a clean baseline.
+- Core files: fs/susfs.c, include/linux/susfs.h, include/linux/susfs_def.h.
+- Upstream changed-path inventory: susfs-v2.4.0-upstream-files.txt.
+- 0001-susfs-v2.3.0-source-files.patch is historical only; do not use it for v2.4.0.
+- Existing generated kernel/KSUN candidate patches were generated for v2.3.0 and are not validated for v2.4.0.
 
-For the current `Xen-Kernel:16-KSUN_SuSFS` branch, do not apply patch 0001 because the source files are already present. The call-site changes are generated as a candidate by the workflow and must be reviewed/applied as documented in [docs/APPLY-TO-XEN-KERNEL.md](../docs/APPLY-TO-XEN-KERNEL.md). Textual conflicts are reported separately and must be ported manually. KSUN-side config/API/ioctl support and full build validation are still required.
+This repository is a patch workspace, not a kernel checkout. The upstream call-site changes still need to be ported against Xen 4.14.357 while preserving manual hooks. No full build or device validation is claimed.
