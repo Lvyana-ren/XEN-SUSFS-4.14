@@ -89,7 +89,9 @@ jobs:
             "$RUNNER_TEMP/output"
 
           PATCH="$RUNNER_TEMP/output/xen-susfs-kernel-integration-candidate.patch"
-          grep -q 'ksu_handle_setresuid(current_uid().val, ruid)' "$PATCH"
+          # Xen's pinned baseline already carries this native manual hook;
+          # it must remain present, but need not be a new patch hunk.
+          grep -q 'ksu_handle_setresuid(current_uid().val, ruid)' "$RUNNER_TEMP/kernel-target/kernel/sys.c"
           if grep -E 'ksu_handle_faccessat|ksu_handle_stat' "$PATCH"; then
             echo "::error::Candidate contains duplicate generic hooks that conflict with the Xen manual-hook script."
             exit 1

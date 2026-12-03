@@ -88,7 +88,9 @@ while IFS= read -r rel || [[ -n "$rel" ]]; do
       cp "$merged" "$ours"
       printf '%s\n' "$rel" >> "$OUT_DIR/reports/clean-files.txt"
     fi
-  elif [[ "$status" -eq 1 ]]; then
+  elif [[ "$status" -gt 0 ]] && grep -q '^<<<<<<< ' "$merged"; then
+    # Git versions may return the conflict-region count rather than a fixed 1.
+    # Treat it as a merge conflict only when the output actually has markers.
     mkdir -p "$OUT_DIR/reports/conflicts/$(dirname "$rel")"
     cp "$merged" "$OUT_DIR/reports/conflicts/$rel.merge"
     printf '%s\n' "$rel" >> "$OUT_DIR/reports/conflicts.txt"
