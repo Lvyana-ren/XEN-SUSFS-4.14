@@ -111,9 +111,9 @@ for rel in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
     exit 13
   fi
   cp "$source_file" "$target_file"
-  printf '%s\\n' "$rel" >> "$OUT_DIR/reports/source-import-files.txt"
+  printf '%s\n' "$rel" >> "$OUT_DIR/reports/source-import-files.txt"
   if ! grep -Fxq "$rel" "$OUT_DIR/reports/clean-files.txt"; then
-    printf '%s\\n' "$rel" >> "$OUT_DIR/reports/clean-files.txt"
+    printf '%s\n' "$rel" >> "$OUT_DIR/reports/clean-files.txt"
   fi
 done
 
