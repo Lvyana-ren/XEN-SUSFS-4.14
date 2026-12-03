@@ -1,0 +1,22 @@
+# Files changed by upstream SUSFS v2.4.0 backport f7f4b174eb22ee5d2c825c7117a1de32640bf74b
+block/ioprio.c
+fs/Makefile
+fs/namei.c
+fs/namespace.c
+fs/notify/fdinfo.c
+fs/proc/base.c
+fs/proc/cmdline.c
+fs/proc/fd.c
+fs/proc/task_mmu.c
+fs/proc_namespace.c
+fs/readdir.c
+fs/stat.c
+fs/statfs.c
+fs/super.c
+fs/susfs.c
+include/linux/susfs.h
+include/linux/susfs_def.h
+kernel/kallsyms.c
+kernel/sys.c
+mm/memory.c
+security/selinux/avc.c
